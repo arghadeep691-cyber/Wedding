@@ -11,7 +11,7 @@ const MAX_GUESTS = 10;
 function roomFor(id) {
   if (!rooms.has(id)) rooms.set(id, {
     players: new Map(), chairs: new Map(),
-    event: { brideReady: false, groomReady: false, walkStart: 0, walkDone: false,
+    event: { walkStart: 0, walkDone: false,
       brideCeremonyYes: false, groomCeremonyYes: false, ceremonyStarted: false }
   });
   return rooms.get(id);
@@ -59,7 +59,7 @@ wss.on('connection', ws => {
     }
     if (!player || !room) return;
     if (msg.type === 'move') {
-      if (player.role !== 'guest' || room.event.walkStart) return;
+      if (player.role !== 'guest' || (room.event.walkStart && !room.event.walkDone)) return;
       player.x = clamp(Number(msg.x), -14, 14); player.z = clamp(Number(msg.z), -14, 12); player.yaw = clamp(Number(msg.yaw), -100, 100);
       player.seated = !!msg.seated; player.seat = Number.isInteger(msg.seat) ? msg.seat : null;
       publish(room); return;
@@ -79,9 +79,8 @@ wss.on('connection', ws => {
       player.seat = null; player.seated = false; player.z += .8; publish(room); return;
     }
     if (msg.type === 'cheer') { broadcast(room, { type: 'cheer', name: player.name }); return; }
-    if (msg.type === 'readyWalk' && player.role !== 'guest') {
-      room.event[player.role + 'Ready'] = true;
-      if (room.event.brideReady && room.event.groomReady && !room.event.walkStart) room.event.walkStart = Date.now() + 1800;
+    if (msg.type === 'startWedding' && player.role !== 'guest' && !room.event.walkStart) {
+      room.event.walkStart = Date.now() + 1800;
       publish(room); return;
     }
     if (msg.type === 'ceremonyVote' && player.role !== 'guest' && room.event.walkDone && !room.event.ceremonyStarted) {
@@ -96,8 +95,8 @@ wss.on('connection', ws => {
     if (!player || !room) return;
     room.players.delete(player.id);
     for (const [s, id] of room.chairs) if (id === player.id) room.chairs.delete(s);
-    if (player.role === 'bride') { room.event.brideReady = false; room.event.brideCeremonyYes = false; }
-    if (player.role === 'groom') { room.event.groomReady = false; room.event.groomCeremonyYes = false; }
+    if (player.role === 'bride') room.event.brideCeremonyYes = false;
+    if (player.role === 'groom') room.event.groomCeremonyYes = false;
     publish(room); cleanRoom(room);
   });
 });
